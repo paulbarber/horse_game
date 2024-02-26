@@ -14,3 +14,8 @@ To run on the Linux on the raspberry pi:
 The current raspian OS has python 3.5 and pygame already installed.
 At the command line type:
 $ python3 horsegame.py
+
+Or probably, you can install miniconda (https://docs.anaconda.com/free/miniconda/index.html)
+and at the conda prompt type:
+> pip install pygame
+> python horsegame.py

@@ -17,5 +17,7 @@ $ python3 horsegame.py
 
 Or probably, you can install miniconda (https://docs.anaconda.com/free/miniconda/index.html)
 and at the conda prompt type:
+
 > pip install pygame
+
 > python horsegame.py

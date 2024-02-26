@@ -1,5 +1,6 @@
 # horse_game
-Horse Race Betting Game in Python 3 in the style of our original on the BBC Model B.
+Horse Race Betting Game in Python 3 in the style of our original on the BBC Model B written by my dear brother John in 1984.
+It was a family favourite for many years. Hopefully it will live on in this Python version.
 
 To run on windows:
 Install python 3.2.5 and pygame 1.9.2 from

@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Horse Game</title>
+<!--
+  Horse Race Betting game - browser version.
+  Based on horsegame.py by Paul and Ben Barber (2016), itself based on the
+  original game for the BBC Model B by John Barber of Ipswich Town (1984).
+
+  Just open this file in a browser. It uses the sound files next to it.
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  body {
+    display: flex; flex-direction: column; height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    font-family: "Courier New", monospace; color: #ccc;
+    -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  }
+  #stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; }
+  button {
+    font: bold 14px "Courier New", monospace; color: #0ff; background: #000;
+    border: 2px solid #077; border-radius: 0; cursor: pointer; touch-action: manipulation;
+  }
+  button:hover, button:active { background: #0ff; color: #000; }
+  button:focus-visible { outline: 2px solid #ff0; }
+  #bar { display: flex; gap: 8px; justify-content: flex-end; padding: 4px 8px; }
+  #bar button { padding: 4px 10px; min-height: 30px; }
+  #keys { display: none; padding: 4px; }
+  .touch #keys { display: block; }
+  #keys div { display: flex; gap: 4px; margin-bottom: 4px; justify-content: center; }
+  #keys button { flex: 1 1 0; max-width: 90px; min-width: 0; height: 42px; padding: 0; font-size: 18px; }
+  #keys button.wide { flex-grow: 2; max-width: 180px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="screen" role="img" aria-label="Horse race betting game"></canvas></div>
+<div id="keys"></div>
+<div id="bar">
+  <button id="sound" type="button">Sound: on</button>
+  <button id="full" type="button">Full screen</button>
+</div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- settings
+const HORSE_WAIT = 400;        // ms between horse moves
+const START_CASH = 100;
+const MAX_PUNTERS = 8;
+const MAX_NAME = 12;
+const TRACK_STEPS = 19;        // moves to the line, plus one for every 5 points of price
+
+// The screen is 32 text rows high like the BBC, but 16:9 like the Python version.
+const W = 456, H = 256, ROW = 8;
+const FINISH_X = 71, STEP = 12.5;
+
+const C = {
+  black: "#000", red: "#f00", yellow: "#ff0", blue: "#00f", magenta: "#f0f",
+  cyan: "#0ff", white: "#fff", orange: "#ffa500", gold: "#ffd700",
+  turf: "#008000", dark: "#003800"
+};
+
+// ---------------------------------------------------------------- graphics data
+// BBC Micro style 8x8 character set, codes 32-126, 16 hex digits each (` is the pound sign)
+const FONT = (
+  "0000000000000000 1818181818001800 6C6C6C0000000000 36367F367F363600 0C3F683E0B7E1800 60660C1830660600 386C6C386D663B00 0C18300000000000 " +
+  "0C18303030180C00 30180C0C0C183000 00187E3C7E180000 0018187E18180000 0000000000181830 0000007E00000000 0000000000181800 00060C1830600000 " +
+  "3C666E7E76663C00 1838181818187E00 3C66060C18307E00 3C66061C06663C00 0C1C3C6C7E0C0C00 7E607C0606663C00 1C30607C66663C00 7E060C1830303000 " +
+  "3C66663C66663C00 3C66663E060C3800 0000181800181800 0000181800181830 0C18306030180C00 00007E007E000000 30180C060C183000 3C660C1818001800 " +
+  "3C666E6A6E603C00 3C66667E66666600 7C66667C66667C00 3C66606060663C00 786C6666666C7800 7E60607C60607E00 7E60607C60606000 3C66606E66663C00 " +
+  "6666667E66666600 7E18181818187E00 3E0C0C0C0C6C3800 666C7870786C6600 6060606060607E00 63777F6B6B636300 6666767E6E666600 3C66666666663C00 " +
+  "7C66667C60606000 3C6666666A6C3600 7C66667C6C666600 3C66603C06663C00 7E18181818181800 6666666666663C00 66666666663C1800 63636B6B7F776300 " +
+  "66663C183C666600 6666663C18181800 7E060C1830607E00 7C60606060607C00 006030180C060000 3E06060606063E00 183C664200000000 00000000000000FF " +
+  "1C36307C30307E00 00003C063E663E00 60607C6666667C00 00003C6660663C00 06063E6666663E00 00003C667E603C00 1C30307C30303000 00003E66663E063C " +
+  "60607C6666666600 1800381818183C00 1800381818181870 6060666C786C6600 3818181818183C00 0000367F6B6B6300 00007C6666666600 00003C6666663C00 " +
+  "00007C66667C6060 00003E66663E0607 00006C7660606000 00003E603C067C00 30307C3030301C00 0000666666663E00 00006666663C1800 0000636B6B7F3600 " +
+  "0000663C183C6600 00006666663E063C 00007E0C18307E00 0C18187018180C00 1818180018181800 3018180E18183000 316B460000000000"
+).split(" ").map(g => g.match(/../g).map(b => parseInt(b, 16)));
+
+// The horse, straight from the VDU 23 definitions in the 1984 listing (left byte, right byte)
+const LEGS_IN  = [[16,0],[56,0],[48,64],[79,128],[31,192],[25,64],[20,128],[13,0]];
+const LEGS_OUT = [[16,0],[56,0],[48,64],[79,128],[31,192],[40,160],[80,80],[32,32]];
+
+// ---------------------------------------------------------------- screen
+// Like a tkinter canvas: a list of items, redrawn whenever something changes.
+const stage = document.getElementById("stage");
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d");
+let items = [], drawQueued = false, cursorOn = true;
+
+function redraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => {
+    drawQueued = false;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, W, H);
+    for (const draw of items) draw();
+  });
+}
+function add(draw) { items.push(draw); redraw(); return draw; }
+function remove(...gone) { items = items.filter(i => !gone.includes(i)); redraw(); }
+function clear(colour) { items = []; rect(0, 0, W, H, colour); }
+
+function rect(x, y, w, h, colour) {
+  return add(() => { ctx.fillStyle = colour; ctx.fillRect(x, y, w, h); });
+}
+
+function bitmapRow(bits, width, x, y, size) {
+  for (let i = 0; i < width; i++) {
+    if (!(bits >> (width - 1 - i) & 1)) continue;
+    let run = 1;
+    while (i + run < width && bits >> (width - 1 - i - run) & 1) run++;
+    ctx.fillRect(x + i * size, y, run * size, size);
+    i += run;
+  }
+}
+
+function drawText(row, string, colour, paper) {
+  const x = Math.round((W - string.length * 8) / 2);
+  const y = Math.round(row * ROW) - 4;
+  if (paper) {
+    ctx.fillStyle = paper;
+    ctx.fillRect(x - 4, y - 1, string.length * 8 + 8, 9);
+  }
+  ctx.fillStyle = colour;
+  [...string].forEach((ch, i) => {
+    const glyph = FONT[(ch === "£" ? 96 : ch.charCodeAt(0)) - 32] || FONT[31];
+    glyph.forEach((bits, line) => bitmapRow(bits, 8, x + i * 8, y + line, 1));
+  });
+}
+function text(row, string, colour, paper) {
+  return add(() => drawText(row, string, colour, paper));
+}
+// Horse coloured text. Black and blue can't be read on dark green so they get white paper.
+function horseText(row, string, horse, paper) {
+  const dark = horse.colour === C.black || horse.colour === C.blue;
+  return text(row, string, horse.colour, dark ? C.white : paper);
+}
+function heading(row, string, colour, lineColour, line = "-") {
+  text(row, line.repeat(32), lineColour);
+  text(row + 1, string, colour);
+  text(row + 2, line.repeat(32), lineColour);
+}
+
+function resize() {
+  const width = Math.min(stage.clientWidth, stage.clientHeight * W / H);
+  // Draw at a whole number of device pixels per BBC pixel, then let the browser fit it
+  const scale = Math.max(1, Math.ceil(width * devicePixelRatio / W));
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  canvas.style.width = width + "px";
+  canvas.style.height = width * H / W + "px";
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  redraw();
+}
+new ResizeObserver(resize).observe(stage);
+setInterval(() => { cursorOn = !cursorOn; redraw(); }, 400);
+
+// ---------------------------------------------------------------- sound
+let soundOn = true, music = null;
+const load = file => { const a = new Audio(file); a.preload = "auto"; return a; };
+const sounds = {
+  gun: [load("gun.wav")],
+  broke: [load("broke.mp3")],
+  hooves: [1, 2, 3].map(() => load("hooves.wav")),   // several, so they can overlap
+  yankee: [load("yankee.mp3")],
+  yankeeSlow: [load("yankee_slow.mp3")]
+};
+function play(name) {
+  const audio = sounds[name].shift();
+  sounds[name].push(audio);
+  audio.muted = !soundOn;
+  audio.currentTime = 0;
+  audio.play().catch(() => {});    // the game is fine without sound
+  return audio;
+}
+function playMusic(name) { stopMusic(); music = play(name); }
+function stopMusic() { if (music) music.pause(); music = null; }
+
+// ---------------------------------------------------------------- keyboard
+class Quit extends Error {}
+let waiting = null;        // the {resolve, reject} of whatever the game is waiting for
+let lastEscape = -Infinity;
+
+function wait(start) {
+  return new Promise((resolve, reject) => {
+    const me = waiting = {
+      resolve: value => { if (waiting === me) waiting = null; resolve(value); },
+      reject
+    };
+    start(me);
+  });
+}
+const getKey = () => wait(me => { me.key = true; });
+const sleep = ms => wait(me => { setTimeout(me.resolve, ms); });
+
+function pressKey(key) {
+  if (key === "Escape") {
+    // Esc twice abandons the game, from anywhere
+    const now = performance.now();
+    if (now - lastEscape < 1500 && waiting) {
+      lastEscape = -Infinity;
+      const w = waiting;
+      waiting = null;
+      w.reject(new Quit());
+    } else {
+      lastEscape = now;
+    }
+  } else if (waiting && waiting.key) {
+    waiting.resolve(key);
+  }
+}
+
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "BUTTON") return;
+  if (e.key.length > 1 && !["Enter", "Backspace", "Escape"].includes(e.key)) return;
+  if (e.key !== "Escape") e.preventDefault();
+  if (e.repeat && e.key !== "Backspace") return;   // don't skip screens if a key is held
+  pressKey(e.key);
+});
+
+// On-screen keys for phones and tablets
+const keys = document.getElementById("keys");
+const isTouch = () => document.body.classList.contains("touch");
+const KEYPADS = {
+  any: [["Continue"]],
+  number: [[..."1234567890"], ["Delete", "Enter"]],
+  name: [[..."QWERTYUIOP"], [..."ASDFGHJKL"], ["Delete", ..."ZXCVBNM", "Enter"]],
+  none: []
+};
+function showKeys(kind) {
+  if (keys.dataset.kind === kind) return;
+  keys.dataset.kind = kind;
+  keys.replaceChildren(...KEYPADS[kind].map(row => {
+    const div = document.createElement("div");
+    div.append(...row.map(label => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label === "Delete" ? "Del" : label;
+      if (label.length > 1) b.className = "wide";
+      b.onclick = () => {
+        b.blur();
+        pressKey({ Delete: "Backspace", Continue: "Enter" }[label] || label);
+      };
+      return b;
+    }));
+    return div;
+  }));
+}
+if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
+addEventListener("touchstart", () => document.body.classList.add("touch"), { passive: true });
+canvas.addEventListener("click", () => {
+  if (keys.dataset.kind === "any") pressKey("Enter");
+});
+
+document.getElementById("sound").onclick = e => {
+  soundOn = !soundOn;
+  Object.values(sounds).flat().forEach(a => { a.muted = !soundOn; });
+  e.target.textContent = "Sound: " + (soundOn ? "on" : "off");
+  e.target.blur();
+};
+const full = document.getElementById("full");
+full.hidden = !document.fullscreenEnabled;
+full.onclick = () => {
+  full.blur();
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+};
+
+async function waitForKeyPress(message) {
+  message = message || (isTouch() ? "Tap to continue..." : "Press any key to continue...");
+  const prompt = text(30, message, C.cyan);
+  showKeys("any");
+  await getKey();
+  showKeys("none");
+  remove(prompt);
+}
+
+// Read a line of typing, echoed on the given row
+async function readLine(row, kind, allowed, maxLength) {
+  let string = "";
+  const echo = add(() => drawText(row, string + (cursorOn ? "_" : " "), C.orange));
+  showKeys(kind);
+  for (;;) {
+    const key = await getKey();
+    if (key === "Enter") {
+      if (string.trim() || kind === "name") break;
+    } else if (key === "Backspace") {
+      string = string.slice(0, -1);
+    } else if (allowed.test(key) && string.length < maxLength) {
+      string += key;
+    }
+    redraw();
+  }
+  showKeys("none");
+  remove(echo);
+  return string.trim();
+}
+const readInteger = async row => Number(await readLine(row, "number", /^[0-9]$/, 15));
+const readName = row => readLine(row, "name", /^[ -_a-~£]$/, MAX_NAME);
+
+// ---------------------------------------------------------------- the game
+const horses = [
+  ["Redwold", C.red], ["Black Jet", C.black], ["Yellow Dog", C.yellow], ["Super Blue", C.blue],
+  ["Hot Magenta", C.magenta], ["Cyan Runner", C.cyan], ["White Flash", C.white]
+].map(([name, colour]) => ({ name, colour, price: 0, steps: 0, legsOut: false }));
+let punters = [];
+
+const random = n => Math.floor(Math.random() * n);
+
+function displayCash(title = "LEADER BOARD") {
+  clear(C.black);
+  heading(1, "* " + title + " *", C.magenta, C.cyan);
+  [...punters].sort((a, b) => b.total - a.total).forEach((p, i) =>
+    text(5 + i * 2, p.name + " has £" + p.total, C.yellow));
+}
+
+async function getPunters() {
+  const title = "HORSE RACING GAME";
+  punters = [];
+  displayCash(title);
+  text(13, "The 1984 BBC Model B family favourite", C.yellow);
+  text(15, "by John Barber", C.yellow);
+  text(28, "How many punters? (1-" + MAX_PUNTERS + ")", C.red);
+  let n = 0;
+  while (n < 1 || n > MAX_PUNTERS) n = await readInteger(30);
+  for (let i = 1; i <= n; i++) {
+    displayCash(title);
+    text(28, "Punter " + i + ", what is your name?", C.red);
+    const name = await readName(30) || "Punter " + i;
+    punters.push({ name, total: START_CASH, pick: -1, stake: 0, winnings: 0, bets: 0 });
+  }
+}
+
+async function startingPrices() {
+  clear(C.dark);
+  heading(1, "* STARTING PRICES *", C.yellow, C.red);
+  horses.forEach((h, i) => {
+    h.price = (random(6) + 1) * 5;
+    horseText(5 + i * 2, (i + 1) + ") " + h.name + " " + h.price + "/1", h);
+  });
+  heading(19, "PLACE YOUR BETS", C.yellow, C.red, "=");
+
+  for (const p of punters) {
+    p.pick = -1;
+    p.stake = 0;
+    if (p.total <= 0) {
+      const sorry = text(23, p.name + ", you are BROKE. NO BETS!!!!", C.red, C.black);
+      play("broke");
+      await sleep(3000);
+      remove(sorry);
+      continue;
+    }
+    p.bets++;
+    const q1 = text(23, p.name + ", you have £" + p.total + ". Pick a horse 1-7", C.white);
+    let pick = 0;
+    while (pick < 1 || pick > 7) pick = await readInteger(24.5);
+    p.pick = pick - 1;
+    const picked = horseText(24.5, horses[p.pick].name, horses[p.pick]);
+    const q2 = text(26.5, "How much on " + horses[p.pick].name + "?", C.white);
+    for (;;) {
+      p.stake = await readInteger(28);
+      if (p.stake <= p.total) break;
+      const sorry = text(30, "SORRY NO CREDIT!", C.yellow, C.red);
+      await sleep(1000);
+      remove(sorry);
+    }
+    p.total -= p.stake;
+    remove(q1, picked, q2);
+  }
+}
+
+function drawPost(y) {          // winning post: a ring on a pole
+  ctx.strokeStyle = C.gold;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(FINISH_X - STEP, y + 4, 3, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = C.gold;
+  ctx.fillRect(FINISH_X - STEP - 1, y + 7, 2, 7);
+}
+
+function drawHorse(horse, i) {
+  const x = Math.round(FINISH_X + horse.steps * STEP) - 12;
+  const y = (i + 1) * ROW * 2 - 8;
+  ctx.fillStyle = C.black;
+  (horse.legsOut ? LEGS_OUT : LEGS_IN).forEach(([left, right], line) =>
+    bitmapRow(left << 8 | right, 16, x, y + line * 2, 2));
+  ctx.fillStyle = horse.colour;
+  ctx.fillRect(x + 9, y + 6, 7, 4);
+}
+
+async function race() {
+  clear(C.dark);
+  rect(0, 0, W, 16 * ROW, C.turf);
+  rect(FINISH_X - STEP - 1, 12, 2, 104, C.black);
+  add(() => { drawPost(0); drawPost(114); });
+  heading(17, "LET'S RACE", C.yellow, C.red, "=");
+  punters.filter(p => p.pick >= 0).forEach((p, i) => {
+    const h = horses[p.pick];
+    horseText(20.5 + i * 1.15, p.name + " bet £" + p.stake + " on " + h.name + " at " + h.price + "/1", h);
+  });
+  horses.forEach((h, i) => {
+    h.steps = TRACK_STEPS + h.price / 5;    // longer odds start further back
+    h.legsOut = false;
+    add(() => drawHorse(h, i));
+  });
+
+  await waitForKeyPress();
+  stopMusic();
+  play("gun");
+  await sleep(500);
+
+  for (;;) {
+    const i = random(horses.length), h = horses[i];
+    h.steps--;
+    h.legsOut = !h.legsOut;
+    play("hooves");
+    redraw();
+    if (h.steps < 0) {
+      horseText((i + 1) * 2, h.name + " is the winner!", h, C.black);
+      await waitForKeyPress();
+      return i;
+    }
+    await sleep(HORSE_WAIT);
+  }
+}
+
+async function results(winner) {
+  const h = horses[winner];
+  clear(C.dark);
+  heading(1, "* RESULTS *", C.yellow, C.red);
+  const winners = punters.filter(p => p.pick === winner);
+  winners.forEach((p, i) => {
+    const winnings = p.stake * h.price;
+    p.total += winnings + p.stake;
+    p.winnings += winnings;
+    horseText(5 + i * 2, p.name + " wins £" + winnings + " on " + h.name, h);
+  });
+  if (!winners.length) horseText(5, "No winners this race...", h);
+  playMusic("yankee");
+  await waitForKeyPress();
+}
+
+async function gameOver() {
+  clear(C.black);
+  heading(1, "* GAME OVER *", C.magenta, C.cyan);
+  [...punters].sort((a, b) => b.winnings - a.winnings).forEach((p, i) =>
+    text(5 + i * 2, p.name + " won a total of £" + p.winnings + " in " + p.bets +
+      (p.bets === 1 ? " bet" : " bets"), C.yellow));
+  playMusic("yankeeSlow");
+  await waitForKeyPress((isTouch() ? "Tap" : "Press any key") + " to play again");
+}
+
+async function playGame() {
+  await getPunters();
+  for (;;) {
+    displayCash();
+    await waitForKeyPress();
+    if (punters.every(p => p.total <= 0)) break;
+    await startingPrices();
+    await results(await race());
+  }
+  await gameOver();
+}
+
+(async () => {
+  for (;;) {
+    try {
+      await playGame();
+    } catch (e) {
+      if (!(e instanceof Quit)) throw e;
+      stopMusic();
+    }
+  }
+})();
+</script>
+</body>
+</html>

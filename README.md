@@ -2,6 +2,11 @@
 Horse Race Betting Game in Python 3 in the style of our original on the BBC Model B written by my dear brother John in 1984.
 It was a family favourite for many years. Hopefully it will live on in this Python version.
 
+To play in a web browser:
+Open index.html in any modern browser. There is nothing to install, just keep it in the same folder as the sound files.
+Type your answers and press Enter. Press Esc twice to abandon the game and start again.
+On a phone or tablet, on-screen keys appear instead.
+
 To run on windows:
 Install python 3.2.5 and pygame 1.9.2 from
 https://www.python.org/ftp/python/3.2.5/python-3.2.5.msi
